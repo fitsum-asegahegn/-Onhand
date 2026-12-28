@@ -1,0 +1,1689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Onhand — Owner Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style-additions.css">
+  <link rel="stylesheet" href="responsive-desktop.css">
+  <link rel="stylesheet" href="layout-fixes.css">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Onhand">
+  <meta name="theme-color" content="#F7F3EA">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js').catch(err => console.warn('SW registration failed:', err));
+      });
+    }
+  </script>
+</head>
+<body data-page="dashboard">
+<div class="screen">
+
+  <!-- PRINT LOADING OVERLAY -->
+  <div id="printLoadingOverlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(255,255,255,0.92); z-index:9999; flex-direction:column; align-items:center; justify-content:center; font-family: 'Inter', sans-serif;">
+    <div style="background:#fff; padding:30px 40px; border-radius:12px; box-shadow:0 8px 30px rgba(0,0,0,0.12); text-align:center; max-width:90%;">
+      <div style="width:40px; height:40px; border:4px solid #e0e0e0; border-top-color:#2563eb; border-radius:50%; animation:spin 0.8s linear infinite; margin:0 auto 16px;"></div>
+      <div style="font-size:18px; font-weight:600; margin-bottom:6px;" data-i18n="generatingLabels">Generating labels...</div>
+      <div style="font-size:14px; color:#666;" id="printProgressText">Preparing labels...</div>
+    </div>
+  </div>
+
+  <!-- HEADER -->
+  <header style="display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid var(--line);">
+    <div class="brand" style="font-size:26px; font-weight:700;"><span id="brandPart1">On</span><span id="brandPart2" style="color:#2563eb;">hand</span></div>
+    <span style="font-size:12px; text-transform:uppercase; color:var(--ink-soft);" data-i18n="ownerBadge">Owner</span>
+  </header>
+
+  <div id="offlineBanner" class="offline-banner">
+    <span class="dot"></span>
+    <span data-i18n="offlineBanner">You are offline</span>
+    <span id="pendingCount"></span>
+  </div>
+
+  <!-- ============ TAB: DASHBOARD ============ -->
+  <div id="tabDashboard" class="tab-page active">
+
+  <details class="tag-card" id="alertsPanel" open>
+    <summary style="cursor:pointer; font-weight:700; font-size:13px; font-family:var(--display); text-transform:uppercase; letter-spacing:.04em; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+      <span><span class="disclosure-arrow">▸</span> <span data-i18n="needsAttention">Needs Attention</span></span>
+      <span id="alertsCountBadge" class="stock-flag low" style="display:none;"></span>
+    </summary>
+    <div id="alertsList" style="margin-top:12px;"><p class="hint">Checking stock levels...</p></div>
+  </details>
+
+  <details class="tag-card" id="forecastPanel" open>
+    <summary style="cursor:pointer; font-weight:700; font-size:13px; font-family:var(--display); text-transform:uppercase; letter-spacing:.04em; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+      <span><span class="disclosure-arrow">▸</span> <span data-i18n="forecastTitle">Reorder Forecast</span></span>
+      <span id="forecastCountBadge" class="stock-flag low" style="display:none;"></span>
+    </summary>
+    <p class="hint" style="margin-top:8px; margin-bottom:0;" data-i18n="forecastHint">An estimate from your past sales, not a guarantee.</p>
+    <div id="forecastList" style="margin-top:10px;"><p class="hint">…</p></div>
+  </details>
+
+  <details class="tag-card" id="missedSalesPanel" open>
+    <summary style="cursor:pointer; font-weight:700; font-size:13px; font-family:var(--display); text-transform:uppercase; letter-spacing:.04em; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+      <span><span class="disclosure-arrow">▸</span> <span data-i18n="missedSalesTitle">What Customers Wanted</span></span>
+      <span id="missedCountBadge" class="stock-flag ok" style="display:none;"></span>
+    </summary>
+    <p class="hint" style="margin-top:8px; margin-bottom:0;" data-i18n="missedSalesHint">From "Item not found?" reports on the keeper's screen — patterns worth stocking.</p>
+    <div id="missedSalesList" style="margin-top:10px;"><p class="hint">…</p></div>
+  </details>
+
+  <h2 class="section-title" data-i18n="salesOverview">Sales Overview</h2>
+  <div class="segmented" id="periodSegmented">
+    <div class="segmented-thumb" id="periodThumb"></div>
+    <button class="segmented-btn period-btn active" data-period="today" data-i18n="today">Today</button>
+    <button class="segmented-btn period-btn" data-period="7" data-i18n="days7">7 days</button>
+    <button class="segmented-btn period-btn" data-period="30" data-i18n="days30">30 days</button>
+  </div>
+  <div class="stat-row triple">
+    <div class="tag-card" style="margin-bottom:0;">
+      <span class="tag-label" data-i18n="revenue">Revenue</span>
+      <div class="tag-value" id="statRevenue">—</div>
+      <div class="tag-sub" id="statRevenueDelta" style="display:none; font-weight:700;"></div>
+    </div>
+    <div class="tag-card" style="margin-bottom:0;">
+      <span class="tag-label" data-i18n="profit">Profit</span>
+      <div class="tag-value good" id="statProfit">—</div> <!-- JS toggles good/bad by sign on load -->
+      <div class="tag-sub" id="statProfitDelta" style="display:none; font-weight:700;"></div>
+    </div>
+    <div class="tag-card" style="margin-bottom:0;">
+      <span class="tag-label" data-i18n="itemsSold">Items sold</span>
+      <div class="tag-value" id="statItems">—</div>
+    </div>
+  </div>
+
+  <div style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:16px;">
+    <div class="tag-card" style="flex:1 1 340px; margin-bottom:0;">
+      <span class="tag-label" data-i18n="revenueTrend">Revenue Trend</span>
+      <div style="position:relative; height:180px; margin-top:10px;">
+        <canvas id="revenueTrendChart"></canvas>
+      </div>
+      <p class="hint" id="revenueTrendEmpty" style="display:none; text-align:center; margin-top:10px;" data-i18n="notEnoughTrendData">Not enough sales yet to show a trend.</p>
+    </div>
+    <div class="tag-card" style="flex:1 1 340px; margin-bottom:0;">
+      <span class="tag-label" data-i18n="topProducts">Top Products</span>
+      <div style="position:relative; height:180px; margin-top:10px;">
+        <canvas id="topProductsChart"></canvas>
+      </div>
+      <p class="hint" id="topProductsEmpty" style="display:none; text-align:center; margin-top:10px;" data-i18n="notEnoughSalesData">No sales recorded in this period yet.</p>
+    </div>
+  </div>
+
+  </div>
+  <!-- ============ /TAB: DASHBOARD ============ -->
+
+  <!-- ============ TAB: PRODUCTS ============ -->
+  <div id="tabProducts" class="tab-page">
+
+  <h2 class="section-title" data-i18n="registerExistingTitle">Register an Existing Product</h2>
+  <p class="hint" data-i18n="registerExistingHint">Already has a barcode from the manufacturer? Scan it instead of printing a new one — it works exactly like your own barcodes from then on.</p>
+  <div class="tag-card">
+    <button class="scan-button" id="startRegisterScanBtn" style="margin-bottom:0;">
+      📷 <span data-i18n="scanToRegister">Scan to Register</span>
+      <span class="sub" data-i18n="tapToOpenCamera">Tap to open the camera</span>
+    </button>
+    <div id="registerReader" style="display:none; margin:12px 0 0;"></div>
+    <div id="registerScanControls" style="display:none; gap:10px; margin-top:12px;">
+      <button class="btn-secondary" id="stopRegisterScanBtn" style="flex:1;" data-i18n="cancelScan">Cancel Scan</button>
+      <button class="btn-secondary" id="registerTorchBtn" style="flex:1; display:none;">💡 <span data-i18n="torch">Torch</span></button>
+    </div>
+
+    <div style="display:flex; gap:8px; align-items:center; margin-top:14px;">
+      <input type="text" id="manualRegisterBarcode" data-i18n-placeholder="orTypeBarcodePlaceholder" placeholder="Or type the barcode" style="flex:1;">
+      <button class="btn-primary" id="manualRegisterBtn" style="flex:0 0 auto; width:auto; padding:12px 18px;" data-i18n="find">Find</button>
+    </div>
+    <div class="scanner-ready" id="registerScannerReadyDot">
+      <span class="dot"></span> <span id="registerScannerReadyText"></span>
+    </div>
+
+    <p id="registerDuplicateMsg" style="display:none; background:rgba(217,166,46,.12); border-left:3px solid var(--accent-dark); padding:10px 14px; border-radius:2px; font-size:13px; margin-top:12px;"></p>
+
+    <div id="registerForm" style="display:none; margin-top:16px; border-top:1px solid var(--line); padding-top:16px;">
+      <p class="hint" style="margin-top:0;"><span data-i18n="barcodeLabel">Barcode</span>: <b id="registerBarcodeDisplay" style="color:var(--ink);"></b></p>
+      <p id="registerNameWarning" style="display:none; background:rgba(193,68,59,.08); border-left:3px solid #c1443b; padding:10px 14px; border-radius:2px; font-size:13px; margin-bottom:14px;"></p>
+      <div class="field">
+        <label data-i18n="productName">Product name</label>
+        <input type="text" id="regName" data-i18n-placeholder="productNamePlaceholder" placeholder="e.g. Sugar">
+      </div>
+      <div class="field">
+        <label data-i18n="soldBy">Sold by</label>
+        <select id="regUnit">
+          <option value="piece" data-i18n="unitPiece">Piece</option>
+          <option value="kg" data-i18n="unitKg">Kilogram (kg)</option>
+          <option value="litre" data-i18n="unitLitre">Litre</option>
+          <option value="pack" data-i18n="unitPack">Pack</option>
+        </select>
+      </div>
+      <div class="stat-row" style="margin-bottom:14px;">
+        <div class="field" style="margin-bottom:0;">
+          <label data-i18n="costPrice">Cost price (Birr)</label>
+          <input type="number" id="regCost" min="0" step="0.5">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label data-i18n="sellingPrice">Selling price (Birr)</label>
+          <input type="number" id="regPrice" min="0" step="0.5">
+        </div>
+      </div>
+      <div class="stat-row" style="margin-bottom:14px;">
+        <div class="field" style="margin-bottom:0;">
+          <label data-i18n="openingStock">Opening stock</label>
+          <input type="number" id="regStock" min="0" step="0.5" value="0">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label data-i18n="lowStockBelow">Low stock alert below</label>
+          <input type="number" id="regThreshold" min="0" step="0.5" value="5">
+        </div>
+      </div>
+      <div style="display:flex; gap:10px;">
+        <button class="btn-secondary" id="cancelRegisterBtn" style="flex:1;" data-i18n="cancel">Cancel</button>
+        <button class="btn-primary" id="saveRegisterBtn" style="flex:1;" data-i18n="saveProductBtn">Save Product</button>
+      </div>
+    </div>
+  </div>
+
+  <h2 class="section-title" data-i18n="addProduct">Add a Product</h2>
+  <p class="hint" data-i18n="addProductHint">A barcode is generated automatically — print or screenshot the label after saving.</p>
+  <div class="tag-card">
+    <div class="field">
+      <label for="pName" data-i18n="productName">Product name</label>
+      <input type="text" id="pName" placeholder="e.g. Sugar" data-i18n-placeholder="productNamePlaceholder">
+    </div>
+    <div class="field">
+      <label for="pUnit" data-i18n="soldBy">Sold by</label>
+      <select id="pUnit">
+        <option value="piece" data-i18n="unitPiece">Piece</option>
+        <option value="kg" data-i18n="unitKg">Kilogram (kg)</option>
+        <option value="litre" data-i18n="unitLitre">Litre</option>
+        <option value="pack" data-i18n="unitPack">Pack</option>
+      </select>
+    </div>
+    <div class="stat-row" style="margin-bottom:14px;">
+      <div class="field" style="margin-bottom:0;">
+        <label for="pCost" data-i18n="costPrice">Cost price (Birr)</label>
+        <input type="number" id="pCost" min="0" step="0.5">
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <label for="pPrice" data-i18n="sellingPrice">Selling price (Birr)</label>
+        <input type="number" id="pPrice" min="0" step="0.5">
+      </div>
+    </div>
+    <div class="stat-row" style="margin-bottom:14px;">
+      <div class="field" style="margin-bottom:0;">
+        <label for="pStock" data-i18n="openingStock">Opening stock</label>
+        <input type="number" id="pStock" min="0" step="0.5" value="0">
+      </div>
+      <div class="field" style="margin-bottom:0;">
+        <label for="pThreshold" data-i18n="lowStockBelow">Low stock alert below</label>
+        <input type="number" id="pThreshold" min="0" step="0.5" value="5">
+      </div>
+    </div>
+    <button class="btn-primary" id="addProductBtn" data-i18n="saveGenerateBarcode">Save Product & Generate Barcode</button>
+    <p id="duplicateWarning" style="display:none; background:rgba(193,68,59,.08); border-left:3px solid #c1443b; padding:10px 14px; border-radius:2px; font-size:13px; margin-top:12px;"></p>
+    <div id="newBarcodeArea" style="display:none; margin-top:14px;">
+      <div class="barcode-preview" id="newBarcodePrintArea">
+        <div class="print-product-name" id="newBarcodeProductName"></div>
+        <svg id="newBarcodeSvg"></svg>
+      </div>
+      <button class="btn-secondary" style="margin-top:10px;" id="printNewLabelBtn">🖨️ Print Label</button>
+      <p class="hint" style="text-align:center; margin-top:0;" data-i18n="printLabelHint">Print this label and stick it on the product.</p>
+    </div>
+  </div>
+
+  <h2 class="section-title" data-i18n="batchUploadTitle">Batch Upload (CSV)</h2>
+  <p class="hint" data-i18n="batchUploadHint">Add many products at once. Format: <code>name, unit, cost_price, selling_price, current_stock, low_stock_threshold</code>.<br>Example: <code>Sugar, kg, 90, 105, 50, 5</code><br>If your product name contains a comma, wrap it in quotes: <code>"Sugar, white", kg, 90, 105, 50, 5</code></p>
+  <div class="tag-card">
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <input type="file" id="csvFileInput" accept=".csv" style="flex:1; min-width:180px; padding:8px; border:1px solid var(--line); border-radius:6px; background:var(--card);">
+      <button class="btn-primary" id="uploadCsvBtn" style="width:auto; padding:11px 18px;" data-i18n="uploadSaveBtn">Upload & Save</button>
+    </div>
+    <div id="csvStatus" style="margin-top:10px; font-size:13px;"></div>
+  </div>
+
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-top:26px; margin-bottom:8px;">
+    <h2 class="section-title" style="margin:0;" data-i18n="yourProducts">Your Products</h2>
+    <button class="btn-secondary" id="printAllBtn" style="font-size:12.5px; padding:7px 14px; width:auto;">🖨️ <span data-i18n="printAllBtn">Print All</span></button>
+  </div>
+  <div id="productList"><p class="hint">Loading products...</p></div>
+
+  </div>
+  <!-- ============ /TAB: PRODUCTS ============ -->
+
+  <!-- ============ TAB: SETTINGS ============ -->
+  <div id="tabSettings" class="tab-page">
+
+  <div class="tag-card">
+    <span class="tag-label" data-i18n="yourShopCode">Your shop code</span>
+    <div class="tag-value" id="shopCode" style="font-size:15px; word-break:break-all;">—</div>
+    <p class="tag-sub" data-i18n="shopCodeHint">Give this to a keeper so they can join your shop when they sign up.</p>
+  </div>
+
+  <div class="tag-card">
+    <span class="tag-label" data-i18n="languageLabel">Language</span>
+    <div style="margin-top:10px;">
+      <button class="lang-toggle" id="langToggle" onclick="handleLangToggle()">አማርኛ</button>
+    </div>
+  </div>
+
+  <div class="tag-card">
+    <span class="tag-label" data-i18n="notificationsTitle">🔔 Notifications</span>
+    <p class="hint" style="margin-top:6px;" data-i18n="notificationsHint">Local reminders only, shown while Onhand is open in your browser — not a real push notification, so it won't reach you if the app is fully closed. Surfaces new low-stock alerts and new customer requests.</p>
+    <button class="btn-secondary" id="notifToggleBtn" style="width:100%; margin-top:10px;"></button>
+  </div>
+
+  <details class="tag-card" id="archivedPanel">
+    <summary style="cursor:pointer; font-weight:700; font-size:13px; font-family:var(--display); text-transform:uppercase; letter-spacing:.04em; list-style:none;">
+      <span class="disclosure-arrow">▸</span> <span data-i18n="archivedProductsTitle">Archived Products</span>
+    </summary>
+    <p class="hint" style="margin-top:8px;" data-i18n="archivedProductsHint">Removed from your active catalog and the keeper's scanner — restore anytime, sales history is untouched.</p>
+    <div id="archivedList" style="margin-top:10px;"><p class="hint">…</p></div>
+  </details>
+
+  <button class="btn-secondary" onclick="signOut()" style="width:100%;" data-i18n="signOut">Sign out</button>
+
+  </div>
+  <!-- ============ /TAB: SETTINGS ============ -->
+
+  <nav class="bottom-nav">
+    <button id="navBtnDashboard" class="active" onclick="showTab('Dashboard')">
+      <span class="icon">📊</span><span data-i18n="navDashboard">Dashboard</span>
+    </button>
+    <button id="navBtnProducts" onclick="showTab('Products')">
+      <span class="icon">📦</span><span data-i18n="navProducts">Products</span>
+    </button>
+    <button id="navBtnSettings" onclick="showTab('Settings')">
+      <span class="icon">⚙️</span><span data-i18n="navSettings">Settings</span>
+    </button>
+  </nav>
+
+</div>
+
+<!-- Single dedicated print target — lives OUTSIDE .screen on purpose.
+     During print, .screen (and everything in it) gets display:none,
+     which only works if this element is NOT a descendant of it — a
+     hidden ancestor hides its whole subtree regardless of the child's
+     own display value. See layout-fixes.css. -->
+<div id="printRoot"></div>
+
+<script src="supabaseClient.js"></script>
+<script src="i18n.js"></script>
+<script src="offline.js"></script>
+<script>
+  let profile = null;
+  let allProducts = [];
+
+  function showTab(name){
+    document.querySelectorAll('.tab-page').forEach(el => el.classList.remove('active'));
+    document.getElementById('tab' + name).classList.add('active');
+    document.querySelectorAll('.bottom-nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById('navBtn' + name).classList.add('active');
+    if (name === 'Products') focusRegisterInput();
+    window.scrollTo(0, 0);
+  }
+
+  document.getElementById('archivedPanel').addEventListener('toggle', async function(){
+    if (this.open && !archivedLoaded){
+      archivedLoaded = true;
+      await loadArchivedProducts();
+    }
+  });
+
+  // toggleLang() (in i18n.js, shared across all 3 pages) only updates
+  // elements with data-i18n — it has no way to reach text that JS has
+  // already baked into innerHTML (alert cards, product rows, missed-sales
+  // cards, the revenue/profit delta). Re-running those renders here,
+  // rather than inside the shared i18n.js, keeps that file page-agnostic.
+  async function handleLangToggle(){
+    toggleLang();
+    const activeBtn = document.querySelector('.period-btn.active');
+    if (activeBtn) await loadStats(activeBtn.dataset.period);
+    if (allProducts.length){ renderProducts(); renderAlerts(); }
+    await loadForecast();
+    await loadMissedSales();
+  }
+
+  function fmtBirr(n){ return Math.round(n).toLocaleString('en-US') + ' Birr'; }
+
+  function periodStartDate(period){
+    const now = new Date();
+    if (period === 'today'){ now.setHours(0,0,0,0); return now; }
+    const days = period === '7' ? 7 : 30;
+    now.setDate(now.getDate() - days);
+    return now;
+  }
+
+  // The comparison window immediately preceding the current period, same
+  // length, so the % delta is apples-to-apples. For "today" this is
+  // yesterday up to the SAME time of day (not all of yesterday) — otherwise
+  // a partial today vs a full yesterday would be a misleading comparison.
+  function periodPrevRange(period){
+    const now = new Date();
+    if (period === 'today'){
+      const prevStart = new Date(now); prevStart.setHours(0,0,0,0); prevStart.setDate(prevStart.getDate() - 1);
+      const prevEnd = new Date(now); prevEnd.setDate(prevEnd.getDate() - 1);
+      return [prevStart, prevEnd];
+    }
+    const days = period === '7' ? 7 : 30;
+    const currentStart = periodStartDate(period);
+    const prevStart = new Date(currentStart); prevStart.setDate(prevStart.getDate() - days);
+    return [prevStart, currentStart];
+  }
+
+  function periodVsLabel(period){
+    if (period === 'today') return t('vsYesterday');
+    if (period === '7') return t('vsLastWeek');
+    return t('vsLastMonth');
+  }
+
+  // Renders "+6% vs last week" under a stat value, colored by direction.
+  // Hidden entirely when there's no prior-period data to compare against —
+  // a percentage off a zero baseline is either infinite or meaningless,
+  // so showing nothing is more honest than showing a fake number.
+  function renderDelta(elId, current, previous, period){
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!previous || previous <= 0){
+      el.style.display = 'none';
+      el.textContent = '';
+      return;
+    }
+    const pct = Math.round(((current - previous) / previous) * 100);
+    const sign = pct > 0 ? '+' : '';
+    el.textContent = `${sign}${pct}% ${periodVsLabel(period)}`;
+    el.style.color = pct > 0 ? 'var(--good)' : (pct < 0 ? 'var(--bad)' : 'var(--ink-soft)');
+    el.style.display = 'block';
+  }
+
+  let revenueTrendChart = null;
+  let topProductsChart = null;
+
+  const CHART_GOLD = '#D9A62E';
+  const CHART_BLUE = '#2563eb';
+  const CHART_INK = '#1F2A24';
+  const CHART_LINE = '#E2DACB';
+
+  function dayKey(d){ return new Date(d).toISOString().slice(0,10); }
+  function dayLabel(k){ const d = new Date(k); return d.toLocaleDateString('en-US', { month:'short', day:'numeric' }); }
+
+  function renderRevenueTrend(sales, period){
+    const canvas = document.getElementById('revenueTrendChart');
+    const emptyMsg = document.getElementById('revenueTrendEmpty');
+
+    if (period === 'today' || !sales.length){
+      canvas.style.display = 'none';
+      emptyMsg.style.display = 'block';
+      if (revenueTrendChart) { revenueTrendChart.destroy(); revenueTrendChart = null; }
+      return;
+    }
+    canvas.style.display = 'block';
+    emptyMsg.style.display = 'none';
+
+    const byDay = {};
+    sales.forEach(s => {
+      const k = dayKey(s.sold_at);
+      byDay[k] = (byDay[k] || 0) + s.quantity * s.unit_price_at_sale;
+    });
+    const days = Object.keys(byDay).sort();
+    const todayKey = dayKey(new Date());
+    // Today's bar stands out in blue so the owner can see "where am I in
+    // the week" at a glance, instead of every day looking identical.
+    const barColors = days.map(k => k === todayKey ? CHART_BLUE : CHART_GOLD);
+
+    if (revenueTrendChart) revenueTrendChart.destroy();
+    revenueTrendChart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: days.map(dayLabel),
+        datasets: [{ data: days.map(k => Math.round(byDay[k])), backgroundColor: barColors, borderRadius: 3, maxBarThickness: 28 }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => ctx.parsed.y.toLocaleString('en-US') + ' Birr' } } },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: CHART_INK, font: { size: 10 } } },
+          y: { grid: { color: CHART_LINE }, ticks: { color: CHART_INK, font: { size: 10 } } }
+        }
+      }
+    });
+  }
+
+  function renderTopProducts(sales){
+    const canvas = document.getElementById('topProductsChart');
+    const emptyMsg = document.getElementById('topProductsEmpty');
+
+    if (!sales.length){
+      canvas.style.display = 'none';
+      emptyMsg.style.display = 'block';
+      if (topProductsChart) { topProductsChart.destroy(); topProductsChart = null; }
+      return;
+    }
+
+    const byProduct = {};
+    sales.forEach(s => {
+      byProduct[s.product_id] = (byProduct[s.product_id] || 0) + Number(s.quantity);
+    });
+    const productMap = Object.fromEntries(allProducts.map(p => [p.id, p.name]));
+    const top = Object.entries(byProduct)
+      .map(([id, qty]) => ({ name: productMap[id] || '—', qty }))
+      .sort((a,b) => b.qty - a.qty)
+      .slice(0, 6);
+
+    if (!top.length){
+      canvas.style.display = 'none';
+      emptyMsg.style.display = 'block';
+      if (topProductsChart) { topProductsChart.destroy(); topProductsChart = null; }
+      return;
+    }
+    canvas.style.display = 'block';
+    emptyMsg.style.display = 'none';
+
+    if (topProductsChart) topProductsChart.destroy();
+    topProductsChart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: top.map(t => t.name),
+        datasets: [{ data: top.map(t => t.qty), backgroundColor: CHART_BLUE, borderRadius: 3, maxBarThickness: 22 }]
+      },
+      options: {
+        indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: CHART_LINE }, ticks: { color: CHART_INK, font: { size: 10 }, precision: 0 } },
+          y: { grid: { display: false }, ticks: { color: CHART_INK, font: { size: 11 } } }
+        }
+      }
+    });
+  }
+
+  // Fetches EVERY matching sale by paging through the 1,000-row limit.
+  // Returns { data, error } like a normal Supabase call.
+  async function fetchAllSales(select, sinceIso, untilIso){
+    const PAGE = 1000, rows = [];
+    for (let from = 0; ; from += PAGE){
+      let q = supabase.from('sales').select(select).eq('owner_id', profile.id).gte('sold_at', sinceIso);
+      if (untilIso) q = q.lt('sold_at', untilIso);
+      const { data, error } = await q.order('sold_at').order('id').range(from, from + PAGE - 1);
+      if (error) return { data: null, error };
+      if (!data.length) break;
+      rows.push(...data);
+    }
+    return { data: rows, error: null };
+  }
+
+  async function loadStats(period){
+    const since = periodStartDate(period).toISOString();
+    const [prevStart, prevEnd] = periodPrevRange(period);
+
+    // Current period and the comparison period are fetched together —
+    // no reason to wait on one before starting the other. Both go through
+    // fetchAllSales() because Supabase caps a single response at 1,000 rows:
+    // a busy shop's 30-day window would otherwise be silently truncated and
+    // every total (and the delta) would come out too low.
+    const [curRes, prevRes] = await Promise.all([
+      fetchAllSales('quantity, unit_price_at_sale, cost_price_at_sale, product_id, sold_at', since),
+      fetchAllSales('quantity, unit_price_at_sale, cost_price_at_sale', prevStart.toISOString(), prevEnd.toISOString())
+    ]);
+    if (curRes.error) { console.error(curRes.error); return; }
+    const data = curRes.data;
+
+    let revenue = 0, profitTotal = 0, items = 0;
+    data.forEach(s => {
+      revenue += s.quantity * s.unit_price_at_sale;
+      profitTotal += s.quantity * (s.unit_price_at_sale - s.cost_price_at_sale);
+      items += Number(s.quantity);
+    });
+    document.getElementById('statRevenue').textContent = fmtBirr(revenue);
+    const profitEl = document.getElementById('statProfit');
+    profitEl.textContent = fmtBirr(profitTotal);
+    profitEl.classList.toggle('good', profitTotal >= 0);
+    profitEl.classList.toggle('bad', profitTotal < 0);
+    document.getElementById('statItems').textContent = items.toLocaleString('en-US');
+
+    if (!prevRes.error && prevRes.data){
+      let prevRevenue = 0, prevProfit = 0;
+      prevRes.data.forEach(s => {
+        prevRevenue += s.quantity * s.unit_price_at_sale;
+        prevProfit += s.quantity * (s.unit_price_at_sale - s.cost_price_at_sale);
+      });
+      renderDelta('statRevenueDelta', revenue, prevRevenue, period);
+      renderDelta('statProfitDelta', profitTotal, prevProfit, period);
+    } else {
+      document.getElementById('statRevenueDelta').style.display = 'none';
+      document.getElementById('statProfitDelta').style.display = 'none';
+    }
+
+    renderRevenueTrend(data, period);
+    renderTopProducts(data);
+  }
+
+  const periodBtns = Array.from(document.querySelectorAll('.period-btn'));
+  const periodThumb = document.getElementById('periodThumb');
+  periodBtns.forEach((btn, idx) => {
+    btn.addEventListener('click', () => {
+      periodBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      periodThumb.style.transform = `translateX(${idx * 100}%)`;
+      loadStats(btn.dataset.period);
+    });
+  });
+
+  async function loadProducts(){
+    const container = document.getElementById('productList');
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .select('*')
+        .eq('owner_id', profile.id)
+        .eq('is_archived', false)
+        .order('name');
+      if (error) throw error;
+      allProducts = data || [];
+      cacheProducts(profile.id, allProducts);
+      renderProducts();
+      renderAlerts();
+    } catch (err) {
+      container.innerHTML = `<p style="color:red;">Error loading products: ${err.message}</p>`;
+      console.error('loadProducts error:', err);
+    }
+  }
+
+  function renderProducts(){
+    const el = document.getElementById('productList');
+    if (!allProducts.length){
+      el.innerHTML = `<p class="empty-state">${t('noProductsYet')}</p>`;
+      return;
+    }
+    el.innerHTML = allProducts.map(p => {
+      const low = Number(p.current_stock) <= Number(p.low_stock_threshold);
+      return `
+        <div class="product-row" style="flex-direction:column; align-items:stretch; cursor:pointer;" onclick="toggleProductDetails('${p.id}')">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div class="name">${escapeHtml(p.name)}</div>
+              <div class="meta">${p.current_stock} ${p.unit} ${t('inStock')}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span class="stock-flag ${low ? 'low' : 'ok'}">${low ? t('stockLow') : t('stockOk')}</span>
+              <button onclick="event.stopPropagation(); printSingleProduct('${p.id}')" style="background:none; border:none; font-size:15px; cursor:pointer; padding:2px;" title="${t('printLabelBtn')}">🖨️</button>
+              <span style="font-size:11px; color:var(--ink-soft); text-decoration:underline;" id="toggleLabel-${p.id}">${t('detailsBtn')}</span>
+            </div>
+          </div>
+          <div id="details-${p.id}" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--line);" onclick="event.stopPropagation()"></div>
+        </div>`;
+    }).join('');
+  }
+
+  async function toggleProductDetails(productId){
+    const panel = document.getElementById('details-' + productId);
+    const label = document.getElementById('toggleLabel-' + productId);
+    const isOpen = panel.style.display === 'block';
+
+    if (isOpen){
+      panel.style.display = 'none';
+      label.textContent = t('detailsBtn');
+      return;
+    }
+
+    panel.style.display = 'block';
+    label.textContent = t('hideDetailsBtn');
+
+    if (panel.dataset.loaded === '1') return;
+
+    const product = allProducts.find(p => p.id === productId);
+    panel.innerHTML = '<p class="hint">Loading details...</p>';
+
+    try {
+      const { data, error } = await supabase
+        .from('sales')
+        .select('quantity, sold_at')
+        .eq('product_id', productId);
+      if (error) throw error;
+
+      const rows = data || [];
+      const totalSold = rows.reduce((sum, s) => sum + Number(s.quantity), 0);
+      const lastSoldAt = rows.length
+        ? rows.reduce((latest, s) => (s.sold_at > latest ? s.sold_at : latest), rows[0].sold_at)
+        : null;
+      const lastSoldText = lastSoldAt
+        ? new Date(lastSoldAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+        : t('neverSold');
+
+      panel.innerHTML = `
+        <span class="tag-label">${t('barcodeLabel')}</span>
+        <div class="barcode-preview" style="margin:6px 0 12px;">
+          <div class="print-product-name">${escapeHtml(product.name)}</div>
+          <svg id="detailBarcode-${productId}"></svg>
+        </div>
+        <button class="btn-secondary" onclick="printSingleProduct('${productId}')" style="width:auto; padding:8px 16px; font-size:12.5px; margin-bottom:12px;">🖨️ ${t('printLabelBtn')}</button>
+        <div class="stat-row triple" style="gap:8px;">
+          <div>
+            <div class="tag-label" style="font-size:9.5px;">${t('totalSoldAllTime')}</div>
+            <div class="tag-value" style="font-size:17px;">${totalSold} ${product.unit}</div>
+          </div>
+          <div>
+            <div class="tag-label" style="font-size:9.5px;">${t('currentlyLeft')}</div>
+            <div class="tag-value good" style="font-size:17px;">${product.current_stock} ${product.unit}</div>
+          </div>
+        </div>
+        <p class="hint" style="margin-top:10px; margin-bottom:14px;">${t('lastSold')}: ${lastSoldText}</p>
+        <div style="border-top:1px solid var(--line); padding-top:12px;">
+          <span class="tag-label">${t('addStock')}</span>
+          <p class="hint" style="margin:4px 0 10px;">${t('addStockHint')}</p>
+          <div style="display:flex; gap:8px; align-items:flex-end;">
+            <div class="field" style="margin-bottom:0; flex:1;">
+              <label>${t('quantityReceived')}</label>
+              <input type="number" id="restockQty-${productId}" min="0.1" step="0.5" placeholder="0">
+            </div>
+            <button class="btn-primary" style="width:auto; padding:11px 16px;" onclick="addStock('${productId}')">${t('addStockBtn')}</button>
+          </div>
+          <p id="restockMsg-${productId}" style="font-size:12px; color:var(--good); display:none; margin-top:8px;"></p>
+        </div>
+
+        <div style="border-top:1px solid var(--line); padding-top:12px; margin-top:14px; display:flex; gap:10px;">
+          <button class="btn-secondary" style="flex:1; font-size:12.5px;" onclick="toggleEditProduct('${productId}')">✏️ ${t('editBtn')}</button>
+          <button class="btn-danger-outline" style="flex:1; font-size:12.5px;" onclick="archiveProduct('${productId}')">🗑 ${t('archiveBtn')}</button>
+        </div>
+
+        <div id="editForm-${productId}" style="display:none; margin-top:14px; border-top:1px solid var(--line); padding-top:14px;">
+          <div class="field">
+            <label>${t('productName')}</label>
+            <input type="text" id="editName-${productId}" value="${escapeHtml(product.name)}">
+          </div>
+          <div class="field">
+            <label>${t('soldBy')}</label>
+            <select id="editUnit-${productId}">
+              <option value="piece" ${product.unit === 'piece' ? 'selected' : ''}>${t('unitPiece')}</option>
+              <option value="kg" ${product.unit === 'kg' ? 'selected' : ''}>${t('unitKg')}</option>
+              <option value="litre" ${product.unit === 'litre' ? 'selected' : ''}>${t('unitLitre')}</option>
+              <option value="pack" ${product.unit === 'pack' ? 'selected' : ''}>${t('unitPack')}</option>
+            </select>
+          </div>
+          <div class="stat-row" style="margin-bottom:14px;">
+            <div class="field" style="margin-bottom:0;">
+              <label>${t('costPrice')}</label>
+              <input type="number" id="editCost-${productId}" min="0" step="0.5" value="${product.cost_price}">
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>${t('sellingPrice')}</label>
+              <input type="number" id="editPrice-${productId}" min="0" step="0.5" value="${product.selling_price}">
+            </div>
+          </div>
+          <div class="field">
+            <label>${t('lowStockBelow')}</label>
+            <input type="number" id="editThreshold-${productId}" min="0" step="0.5" value="${product.low_stock_threshold}">
+          </div>
+          <p class="hint" style="margin-top:0;">${t('editStockHint')}</p>
+          <div style="display:flex; gap:10px;">
+            <button class="btn-secondary" style="flex:1;" onclick="toggleEditProduct('${productId}')">${t('cancel')}</button>
+            <button class="btn-primary" style="flex:1;" onclick="saveProductEdit('${productId}')">${t('saveChanges')}</button>
+          </div>
+          <p id="editMsg-${productId}" style="font-size:12px; color:red; display:none; margin-top:8px;"></p>
+        </div>
+      `;
+      JsBarcode('#detailBarcode-' + productId, product.barcode, { format: 'CODE128', height: 50, displayValue: true, fontSize: 11 });
+      panel.dataset.loaded = '1';
+    } catch (e) {
+      panel.innerHTML = `<p style="color:red; font-size:12.5px;">${e.message}</p>`;
+    }
+  }
+
+  async function addStock(productId){
+    const input = document.getElementById('restockQty-' + productId);
+    const msg = document.getElementById('restockMsg-' + productId);
+    const qty = parseFloat(input.value);
+    if (!qty || qty <= 0) { input.focus(); return; }
+
+    const { error } = await supabase.from('stock_movements').insert({
+      owner_id: profile.id,
+      product_id: productId,
+      change_amount: qty,
+      reason: 'delivery',
+      recorded_by: profile.id
+    });
+    if (error) { alert('Could not add stock: ' + error.message); return; }
+
+    input.value = '';
+    msg.textContent = '✓ ' + t('stockAdded');
+    msg.style.display = 'block';
+    setTimeout(() => { msg.style.display = 'none'; }, 2500);
+
+    const panel = document.getElementById('details-' + productId);
+    panel.dataset.loaded = '0';
+    await loadProducts();
+    await toggleProductDetails(productId);
+  }
+
+  function toggleEditProduct(productId){
+    const form = document.getElementById('editForm-' + productId);
+    if (form) form.style.display = form.style.display === 'block' ? 'none' : 'block';
+  }
+
+  async function saveProductEdit(productId){
+    const msg = document.getElementById('editMsg-' + productId);
+    msg.style.display = 'none';
+
+    const name = document.getElementById('editName-' + productId).value.trim();
+    const unit = document.getElementById('editUnit-' + productId).value;
+    const cost = parseFloat(document.getElementById('editCost-' + productId).value) || 0;
+    const price = parseFloat(document.getElementById('editPrice-' + productId).value) || 0;
+    const threshold = parseFloat(document.getElementById('editThreshold-' + productId).value) || 0;
+
+    if (!name){ msg.textContent = t('enterProductName'); msg.style.display = 'block'; return; }
+
+    const collision = allProducts.find(p => p.id !== productId && p.name.trim().toLowerCase() === name.toLowerCase());
+    if (collision){
+      msg.textContent = `"${name}" ${t('nameUsedByAnother')}`;
+      msg.style.display = 'block';
+      return;
+    }
+
+    const { error } = await supabase.from('products').update({
+      name, unit, cost_price: cost, selling_price: price, low_stock_threshold: threshold
+    }).eq('id', productId);
+
+    if (error){ msg.textContent = error.message; msg.style.display = 'block'; return; }
+
+    const panel = document.getElementById('details-' + productId);
+    panel.dataset.loaded = '0';
+    await loadProducts();
+    await toggleProductDetails(productId);
+  }
+
+  async function archiveProduct(productId){
+    const product = allProducts.find(p => p.id === productId);
+    if (!product) return;
+    const ok = confirm(t('archiveConfirm').replace('{name}', product.name));
+    if (!ok) return;
+
+    const { error } = await supabase.from('products').update({ is_archived: true }).eq('id', productId);
+    if (error){ alert('Could not archive: ' + error.message); return; }
+    await loadProducts();
+  }
+
+  let archivedLoaded = false;
+
+  async function loadArchivedProducts(){
+    const el = document.getElementById('archivedList');
+    try {
+      const { data, error } = await supabase
+        .from('products').select('*')
+        .eq('owner_id', profile.id).eq('is_archived', true)
+        .order('name');
+      if (error) throw error;
+      if (!data.length){ el.innerHTML = `<p class="empty-state">${t('noArchivedProducts')}</p>`; return; }
+      el.innerHTML = data.map(p => `
+        <div class="product-row">
+          <div>
+            <div class="name">${escapeHtml(p.name)}</div>
+            <div class="meta">${p.current_stock} ${p.unit}</div>
+          </div>
+          <button class="btn-secondary" style="width:auto; padding:6px 12px; font-size:12px;" onclick="restoreProduct('${p.id}')">${t('restoreBtn')}</button>
+        </div>`).join('');
+    } catch (e) {
+      el.innerHTML = `<p style="color:red; font-size:12.5px;">${e.message}</p>`;
+    }
+  }
+
+  async function restoreProduct(productId){
+    const { error } = await supabase.from('products').update({ is_archived: false }).eq('id', productId);
+    if (error){ alert('Could not restore: ' + error.message); return; }
+    await loadArchivedProducts();
+    await loadProducts();
+  }
+
+  // ===== REORDER FORECAST (Phase 2) =====
+  // Bootstrap / Monte Carlo on the shop's own daily sales: for each product,
+  // re-draw its historical daily demand thousands of times to simulate the
+  // next two weeks, and count how often stock runs out. Same resampling idea
+  // as the thesis work — no distribution assumed, the shop's own history is
+  // the model. Weekday-aware (a Saturday is drawn from past Saturdays) once a
+  // weekday has >= 3 samples.
+  //
+  // Honest limits: it assumes the future looks like the recent past (no
+  // holidays/price changes), ignores partial "today", and is a probability,
+  // not a promise — the panel says so. It stays locked until the shop has
+  // FORECAST_MIN_HISTORY_DAYS of sales so it can't look confident off
+  // almost no data.
+  const FORECAST_MIN_HISTORY_DAYS = 14;  // whole-shop history before unlocking
+  const FORECAST_MIN_PRODUCT_DAYS = 10;  // per-product days of history
+  const FORECAST_MIN_SALE_DAYS    = 4;   // per-product days with >= 1 sale
+  const FORECAST_WINDOW_DAYS = 60;
+  const FORECAST_LEAD_DAYS   = 3;        // typical time to restock
+  const FORECAST_HORIZON     = 14;
+  const FORECAST_SIMS        = 1000;
+
+  function mulberry32(a){
+    return function(){
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function hashStr(str){
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function localDayKey(d){
+    const x = new Date(d);
+    return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+  }
+
+  // series: [{dow, qty}], one entry per past day (zero-sale days included).
+  // Returns { pLead, pWeek, medianDays, avgDaily } — seeded so the same data
+  // gives the same answer every render instead of numbers jittering.
+  function simulateStockout(series, stock, seedStr, todayDow){
+    const byDow = Array.from({ length: 7 }, () => []);
+    series.forEach(d => byDow[d.dow].push(d.qty));
+    const all = series.map(d => d.qty);
+    const avgDaily = all.reduce((a, b) => a + b, 0) / all.length;
+    const rng = mulberry32(hashStr(seedStr));
+    const hits = [];
+    let lead = 0, week = 0;
+    for (let s = 0; s < FORECAST_SIMS; s++){
+      let cum = 0, hit = Infinity;
+      for (let day = 1; day <= FORECAST_HORIZON; day++){
+        const pool = byDow[(todayDow + day) % 7];
+        const src = pool.length >= 3 ? pool : all;
+        cum += src[Math.floor(rng() * src.length)];
+        if (cum >= stock){ hit = day; break; }
+      }
+      hits.push(hit);
+      if (hit <= FORECAST_LEAD_DAYS) lead++;
+      if (hit <= 7) week++;
+    }
+    hits.sort((a, b) => a - b);
+    return { pLead: lead / FORECAST_SIMS, pWeek: week / FORECAST_SIMS, medianDays: hits[FORECAST_SIMS >> 1], avgDaily };
+  }
+
+  // Pure function (no DOM / network) so it can be tested on its own.
+  function computeForecast(products, sales, now){
+    const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+    const today = startOfDay(now);
+    const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
+    const windowStart = new Date(today); windowStart.setDate(windowStart.getDate() - FORECAST_WINDOW_DAYS);
+
+    // Whole-shop history gate
+    let firstSale = null;
+    sales.forEach(s => { const d = new Date(s.sold_at); if (!firstSale || d < firstSale) firstSale = d; });
+    if (!firstSale) return { locked: true, historyDays: 0, items: [], skipped: 0 };
+    const historyDays = Math.round((today - startOfDay(firstSale)) / 86400000);
+    if (historyDays < FORECAST_MIN_HISTORY_DAYS) return { locked: true, historyDays, items: [], skipped: 0 };
+
+    const byProduct = {};
+    sales.forEach(s => { (byProduct[s.product_id] = byProduct[s.product_id] || []).push(s); });
+
+    const items = [];
+    let skipped = 0;
+    products.forEach(p => {
+      const rows = byProduct[p.id] || [];
+      if (!rows.length){ skipped++; return; }
+      // Start counting at this product's first sale so a product added
+      // last week isn't penalised with weeks of fake zero-sale days.
+      let pStart = null;
+      rows.forEach(r => { const d = startOfDay(r.sold_at); if (!pStart || d < pStart) pStart = d; });
+      if (pStart < windowStart) pStart = windowStart;
+      const perDay = {};
+      rows.forEach(r => { const k = localDayKey(r.sold_at); perDay[k] = (perDay[k] || 0) + Number(r.quantity); });
+      const series = [];
+      for (let d = new Date(pStart); d <= yesterday; d.setDate(d.getDate() + 1)){
+        series.push({ dow: d.getDay(), qty: perDay[localDayKey(d)] || 0 });
+      }
+      const saleDays = series.filter(x => x.qty > 0).length;
+      if (series.length < FORECAST_MIN_PRODUCT_DAYS || saleDays < FORECAST_MIN_SALE_DAYS){ skipped++; return; }
+
+      const stock = Number(p.current_stock);
+      const r = stock <= 0
+        ? { pLead: 1, pWeek: 1, medianDays: 0, avgDaily: series.reduce((a, b) => a + b.qty, 0) / series.length }
+        : simulateStockout(series, stock, p.id + '|' + localDayKey(now), today.getDay());
+      const level = r.pLead >= 0.5 ? 'urgent' : (r.pWeek >= 0.5 ? 'soon' : 'ok');
+      if (level === 'ok') return;
+      items.push({ product: p, level, out: stock <= 0, days: Math.max(1, r.medianDays), avgDaily: r.avgDaily, historyDays: series.length });
+    });
+    items.sort((a, b) => (a.level === b.level ? a.days - b.days : (a.level === 'urgent' ? -1 : 1)));
+    return { locked: false, historyDays, items, skipped };
+  }
+
+  function fmtWhen(n){ return n === 1 ? t('forecastDayOne') : t('forecastDaysMany').replace('{n}', n); }
+  function fmtRate(x){ return x >= 10 ? Math.round(x) : (Math.round(x * 10) / 10); }
+
+  function renderForecast(result){
+    const el = document.getElementById('forecastList');
+    const badge = document.getElementById('forecastCountBadge');
+    badge.style.display = 'none';
+
+    if (result.locked){
+      el.innerHTML = `<p class="empty-state" style="padding:20px 10px;">${t('forecastLocked').replace('{n}', result.historyDays)}</p>`;
+      return;
+    }
+    if (!result.items.length){
+      el.innerHTML = `<p class="empty-state" style="padding:20px 10px;">${t('forecastNothing')}</p>` + forecastFooter(result);
+      return;
+    }
+    const urgent = result.items.filter(i => i.level === 'urgent').length;
+    if (urgent){ badge.textContent = urgent; badge.style.display = 'inline-block'; }
+
+    el.innerHTML = result.items.map(i => {
+      const key = i.level === 'urgent' ? 'forecastReorderToday' : 'forecastReorderSoon';
+      const msg = i.out
+        ? t('forecastOutNow').replace('{name}', escapeHtml(i.product.name))
+        : t(key).replace('{name}', escapeHtml(i.product.name)).replace('{when}', fmtWhen(i.days));
+      const detail = t('forecastDetail')
+        .replace('{stock}', i.product.current_stock).replace('{unit}', i.product.unit).replace('{rate}', fmtRate(i.avgDaily));
+      return `
+        <div class="alert-card ${i.level === 'urgent' ? 'urgent' : 'soon'}">
+          <div class="alert-title">${i.level === 'urgent' ? '⏰' : '📅'} ${msg}</div>
+          <div style="font-size:12.5px; color:var(--ink-soft);">${detail}</div>
+        </div>`;
+    }).join('') + forecastFooter(result);
+  }
+
+  function forecastFooter(result){
+    let h = `<p class="hint" style="margin:6px 0 0;">${t('forecastBasis').replace('{n}', Math.min(result.historyDays, FORECAST_WINDOW_DAYS))}</p>`;
+    if (result.skipped) h += `<p class="hint" style="margin:4px 0 0;">${t('forecastSkipped').replace('{n}', result.skipped)}</p>`;
+    return h;
+  }
+
+  async function loadForecast(){
+    const el = document.getElementById('forecastList');
+    try {
+      const since = new Date(Date.now() - FORECAST_WINDOW_DAYS * 86400000).toISOString();
+      const { data, error } = await fetchAllSales('product_id, quantity, sold_at', since);
+      if (error) throw error;
+      renderForecast(computeForecast(allProducts, data, new Date()));
+    } catch (e) {
+      console.error('loadForecast error:', e);
+      el.innerHTML = `<p style="color:red; font-size:12.5px;">${e.message}</p>`;
+    }
+  }
+
+  // ===== LOCAL NOTIFICATIONS =====
+  // Genuinely local: fired only while this tab/PWA instance is open and
+  // running — NOT real push notifications, which would need a backend
+  // push service and would work even with the app fully closed. Same
+  // honest framing as the Settings copy above; don't oversell this.
+
+  const NOTIF_PREFIX = 'onhand_notified_';
+  function todayKey(){ return new Date().toISOString().slice(0, 10); }
+
+  function getNotifiedSet(kind){
+    try {
+      const raw = localStorage.getItem(NOTIF_PREFIX + kind + '_' + todayKey());
+      return new Set(raw ? JSON.parse(raw) : []);
+    } catch (e) { return new Set(); }
+  }
+  function saveNotifiedSet(kind, set){
+    try { localStorage.setItem(NOTIF_PREFIX + kind + '_' + todayKey(), JSON.stringify([...set])); } catch (e) {}
+  }
+
+  function fireLocalNotification(title, body){
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    // Don't interrupt with an OS notification for something already
+    // visible on screen right now.
+    if (document.visibilityState === 'visible') return;
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller){
+        navigator.serviceWorker.ready.then(reg => reg.showNotification(title, {
+          body, icon: 'icon-192.png', badge: 'icon-192.png'
+        }));
+      } else {
+        new Notification(title, { body, icon: 'icon-192.png' });
+      }
+    } catch (e) { console.warn('Notification failed', e); }
+  }
+
+  function checkLowStockNotifications(lowStock){
+    const seen = getNotifiedSet('lowstock');
+    const newOnes = lowStock.filter(p => !seen.has(p.id));
+    if (!newOnes.length) return;
+
+    const title = newOnes.length === 1
+      ? t('notifLowStockTitleSingle')
+      : t('notifLowStockTitleMulti').replace('{n}', newOnes.length);
+    fireLocalNotification(title, newOnes.map(p => p.name).slice(0, 5).join(', '));
+
+    newOnes.forEach(p => seen.add(p.id));
+    saveNotifiedSet('lowstock', seen);
+  }
+
+  function checkMissedSalesNotifications(items){
+    const seen = getNotifiedSet('missed');
+    const newOnes = items.filter(item => !seen.has(item.name.toLowerCase()));
+    if (!newOnes.length) return;
+
+    const title = newOnes.length === 1
+      ? t('notifMissedTitleSingle')
+      : t('notifMissedTitleMulti').replace('{n}', newOnes.length);
+    fireLocalNotification(title, newOnes.map(i => i.name).slice(0, 5).join(', '));
+
+    newOnes.forEach(item => seen.add(item.name.toLowerCase()));
+    saveNotifiedSet('missed', seen);
+  }
+
+  function updateNotifButton(){
+    const btn = document.getElementById('notifToggleBtn');
+    if (!('Notification' in window)){
+      btn.textContent = t('notifNotSupported');
+      btn.disabled = true;
+      return;
+    }
+    if (Notification.permission === 'granted'){
+      btn.textContent = '✓ ' + t('notifEnabled');
+      btn.disabled = true;
+    } else if (Notification.permission === 'denied'){
+      btn.textContent = t('notifBlocked');
+      btn.disabled = true;
+    } else {
+      btn.textContent = t('notifEnableBtn');
+      btn.disabled = false;
+    }
+  }
+
+  document.getElementById('notifToggleBtn').addEventListener('click', async () => {
+    if (!('Notification' in window) || Notification.permission !== 'default') return;
+    await Notification.requestPermission();
+    updateNotifButton();
+  });
+
+  function renderAlerts(){
+    const el = document.getElementById('alertsList');
+    const badge = document.getElementById('alertsCountBadge');
+    const lowStock = allProducts.filter(p => Number(p.current_stock) <= Number(p.low_stock_threshold));
+
+    if (!lowStock.length){
+      badge.style.display = 'none';
+      el.innerHTML = `<p class="empty-state">${t('nothingNeedsAttention')}</p>`;
+      return;
+    }
+    badge.textContent = lowStock.length;
+    badge.style.display = 'inline-block';
+    el.innerHTML = lowStock.map(p => `
+      <div class="alert-card urgent">
+        <div class="alert-title">⚠️ ${t('reorderSoon')} ${escapeHtml(p.name)}</div>
+        <div>${p.current_stock} ${p.unit} ${t('stockLeft')}</div>
+      </div>`).join('');
+
+    checkLowStockNotifications(lowStock);
+  }
+
+  // Aggregated, not a raw log — three separate "cooking oil" reports are
+  // one pattern worth noticing, not three lines to scroll past. Grouped
+  // case-insensitively since a keeper might type "Cooking Oil" one time
+  // and "cooking oil" the next for the same real request.
+  async function loadMissedSales(){
+    const el = document.getElementById('missedSalesList');
+    const badge = document.getElementById('missedCountBadge');
+    const since = new Date(Date.now() - 30 * 86400000).toISOString();
+
+    try {
+      const { data, error } = await supabase
+        .from('missed_sales')
+        .select('product_name_free_text, created_at')
+        .eq('owner_id', profile.id)
+        .gte('created_at', since)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+
+      if (!data.length){
+        badge.style.display = 'none';
+        el.innerHTML = `<p class="empty-state">${t('noMissedSales')}</p>`;
+        return;
+      }
+
+      const grouped = {};
+      data.forEach(row => {
+        const raw = (row.product_name_free_text || '').trim();
+        if (!raw) return;
+        const key = raw.toLowerCase();
+        if (!grouped[key]) grouped[key] = { name: raw, count: 0, lastAsked: row.created_at };
+        grouped[key].count += 1;
+        if (row.created_at > grouped[key].lastAsked) grouped[key].lastAsked = row.created_at;
+      });
+
+      const items = Object.values(grouped).sort((a, b) => b.count - a.count || (b.lastAsked > a.lastAsked ? 1 : -1));
+
+      badge.textContent = items.length;
+      badge.style.display = 'inline-block';
+
+      el.innerHTML = items.map(item => {
+        const dateText = new Date(item.lastAsked).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const timesText = item.count === 1 ? t('askedOnce') : `${t('askedFor')} ${item.count} ${t('times')}`;
+        return `
+          <div class="alert-card">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+              <div>
+                <div class="alert-title" style="color:var(--ink);">🔍 ${escapeHtml(item.name)}</div>
+                <div>${timesText} · ${t('lastAskedLabel')} ${dateText}</div>
+              </div>
+              <button class="btn-secondary" style="width:auto; padding:6px 12px; font-size:11.5px; flex-shrink:0;" onclick="addMissedToCatalog('${escapeHtml(item.name).replace(/'/g, "\\'")}')">${t('addToCatalog')}</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      checkMissedSalesNotifications(items);
+    } catch (e) {
+      el.innerHTML = `<p style="color:red; font-size:12.5px;">${e.message}</p>`;
+    }
+  }
+
+  function addMissedToCatalog(name){
+    showTab('Products');
+    setTimeout(() => {
+      const nameField = document.getElementById('pName');
+      nameField.value = name;
+      nameField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      nameField.focus();
+    }, 50);
+  }
+
+  function escapeHtml(s){
+    const d = document.createElement('div');
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function generateBarcodeValue(){
+    if (window.crypto && crypto.randomUUID) {
+      return 'ONHAND' + crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+    }
+    return 'ONHAND' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 8).toUpperCase();
+  }
+
+  document.getElementById('addProductBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('addProductBtn');
+    const warningEl = document.getElementById('duplicateWarning');
+    warningEl.style.display = 'none';
+
+    const name = document.getElementById('pName').value.trim();
+    const unit = document.getElementById('pUnit').value;
+    const cost = parseFloat(document.getElementById('pCost').value) || 0;
+    const price = parseFloat(document.getElementById('pPrice').value) || 0;
+    const stock = parseFloat(document.getElementById('pStock').value) || 0;
+    const threshold = parseFloat(document.getElementById('pThreshold').value) || 0;
+
+    if (!name){ alert('Enter a product name.'); return; }
+
+    const existing = allProducts.find(p => p.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) {
+      warningEl.innerHTML = `<b>${escapeHtml(name)}</b> ${t('productAlreadyExists')} <span style="text-decoration:underline; cursor:pointer;" onclick="scrollToProductDetails('${existing.id}')">${t('scrollToExisting')}</span>`;
+      warningEl.style.display = 'block';
+      return;
+    }
+
+    if (btn.disabled) return;
+    btn.disabled = true;
+
+    try {
+      const barcode = generateBarcodeValue();
+      const { error } = await supabase.from('products').insert({
+        owner_id: profile.id,
+        name, unit,
+        cost_price: cost,
+        selling_price: price,
+        current_stock: stock,
+        low_stock_threshold: threshold,
+        barcode
+      });
+      if (error){ alert('Could not save product: ' + error.message); return; }
+
+      document.getElementById('newBarcodeArea').style.display = 'block';
+      document.getElementById('newBarcodeProductName').textContent = name;
+      JsBarcode('#newBarcodeSvg', barcode, { format: 'CODE128', height: 60, displayValue: true, fontSize: 12 });
+      document.getElementById('printNewLabelBtn').onclick = () => printBarcodeLabel(name, barcode);
+
+      document.getElementById('pName').value = '';
+      document.getElementById('pCost').value = '';
+      document.getElementById('pPrice').value = '';
+      document.getElementById('pStock').value = '0';
+
+      await loadProducts();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  function scrollToProductDetails(productId){
+    const row = document.getElementById('details-' + productId)?.closest('.product-row');
+    if (!row) return;
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    row.style.transition = 'background .3s';
+    row.style.background = 'rgba(217,166,46,.15)';
+    setTimeout(() => { row.style.background = ''; }, 1500);
+    const panel = document.getElementById('details-' + productId);
+    if (panel.style.display !== 'block') toggleProductDetails(productId);
+  }
+
+  // ===== REGISTER EXISTING PRODUCT (scan a real manufacturer barcode) =====
+  // Unlike the "Add a Product" form (which always generates a fresh
+  // ONHAND-xxxx barcode), this flow uses the barcode that's ALREADY on
+  // the product's packaging. Requires the per-shop unique constraint
+  // (fix-barcode-scope.sql) — a global unique barcode constraint would
+  // wrongly reject the same real-world product being registered in two
+  // different shops.
+
+  let registerScanner = null;
+  let registerTorchOn = false;
+  let scannedRegisterBarcode = null;
+
+  function focusRegisterInput(){
+    // Only steal focus if the registration form isn't actively being
+    // filled in — otherwise switching tabs mid-entry would yank focus
+    // away from whatever field the owner was just typing into.
+    if (document.getElementById('registerForm').style.display !== 'block'){
+      document.getElementById('manualRegisterBarcode').focus();
+    }
+  }
+
+  async function startRegisterScanner(){
+    try {
+      document.getElementById('registerReader').style.display = 'block';
+      document.getElementById('registerScanControls').style.display = 'flex';
+      document.getElementById('startRegisterScanBtn').style.display = 'none';
+
+      registerScanner = new Html5Qrcode("registerReader", {
+        // Real manufacturer barcodes are almost always EAN-13/UPC-A, not
+        // the CODE_128 format Onhand's own generated barcodes use — this
+        // list covers both, so re-scanning an existing Onhand label here
+        // (to trigger the "already registered" path) also works.
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_128
+        ],
+        useBarCodeDetectorIfSupported: true,
+        verbose: false
+      });
+
+      await registerScanner.start(
+        { facingMode: "environment" },
+        {
+          fps: 15,
+          qrbox: function(viewfinderWidth) {
+            var w = Math.floor(Math.min(viewfinderWidth * 0.85, 380));
+            return { width: w, height: Math.floor(w * 0.5) };
+          }
+        },
+        (decodedText) => { stopRegisterScanner(); handleScannedBarcode(decodedText); }
+      );
+
+      try {
+        const capabilities = registerScanner.getRunningTrackCapabilities();
+        if (capabilities && capabilities.torch) {
+          document.getElementById('registerTorchBtn').style.display = 'block';
+        }
+      } catch (e) { /* not supported — fine */ }
+    } catch (e) {
+      alert('Could not open camera. Check permissions.');
+      await stopRegisterScanner();
+    }
+  }
+
+  document.getElementById('registerTorchBtn').addEventListener('click', async () => {
+    if (!registerScanner) return;
+    try {
+      registerTorchOn = !registerTorchOn;
+      await registerScanner.applyVideoConstraints({ advanced: [{ torch: registerTorchOn }] });
+    } catch (e) { /* torch not available — silently ignore, matches keeper.html pattern */ }
+  });
+
+  async function stopRegisterScanner(){
+    if (registerScanner){
+      try { await registerScanner.stop(); await registerScanner.clear(); } catch (e) {}
+      registerScanner = null;
+    }
+    registerTorchOn = false;
+    document.getElementById('registerReader').style.display = 'none';
+    document.getElementById('registerScanControls').style.display = 'none';
+    document.getElementById('registerTorchBtn').style.display = 'none';
+    document.getElementById('startRegisterScanBtn').style.display = 'block';
+  }
+
+  document.getElementById('startRegisterScanBtn').addEventListener('click', startRegisterScanner);
+  document.getElementById('stopRegisterScanBtn').addEventListener('click', stopRegisterScanner);
+
+  document.getElementById('manualRegisterBtn').addEventListener('click', () => {
+    const code = document.getElementById('manualRegisterBarcode').value.trim();
+    if (!code) return;
+    document.getElementById('manualRegisterBarcode').value = '';
+    handleScannedBarcode(code);
+  });
+  document.getElementById('manualRegisterBarcode').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); document.getElementById('manualRegisterBtn').click(); }
+  });
+
+  // handleScannedBarcode is async and checks the DATABASE directly, not
+  // just the in-memory allProducts list. allProducts only ever holds
+  // ACTIVE products (loadProducts() filters is_archived = false), so an
+  // in-memory-only check could never see an archived product still
+  // holding that barcode — it would let the form open, then fail at
+  // save time with a raw duplicate-key error from Postgres. Querying
+  // the database (both active and archived) catches that case up front
+  // and offers the right fix (restore) instead of a dead end.
+  async function handleScannedBarcode(code){
+    const dupMsg = document.getElementById('registerDuplicateMsg');
+    document.getElementById('registerForm').style.display = 'none';
+    dupMsg.style.display = 'block';
+    dupMsg.innerHTML = t('checkingBarcode');
+
+    let match = null;
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .select('id, name, is_archived')
+        .eq('owner_id', profile.id)
+        .eq('barcode', code)
+        .maybeSingle();
+      if (error) throw error;
+      match = data;
+    } catch (e) {
+      // Lookup failed (offline, etc.) — fall back to the in-memory active
+      // list rather than blocking registration entirely; the per-shop
+      // unique index is still the final backstop at save time either way.
+      match = allProducts.find(p => p.barcode === code) || null;
+    }
+
+    if (match && !match.is_archived){
+      dupMsg.innerHTML = `<b>${escapeHtml(match.name)}</b> ${t('barcodeAlreadyRegistered')} <span style="text-decoration:underline; cursor:pointer;" onclick="showTab('Products'); scrollToProductDetails('${match.id}')">${t('scrollToExisting')}</span>`;
+      dupMsg.style.display = 'block';
+      return;
+    }
+
+    if (match && match.is_archived){
+      dupMsg.innerHTML = `<b>${escapeHtml(match.name)}</b> ${t('barcodeBelongsToArchived')} <span style="text-decoration:underline; cursor:pointer;" onclick="restoreFromRegister('${match.id}')">${t('restoreItAction')}</span>`;
+      dupMsg.style.display = 'block';
+      return;
+    }
+
+    dupMsg.style.display = 'none';
+    openRegisterForm(code);
+  }
+
+  // Restores an archived product straight from the "Register" flow, so
+  // scanning a barcode that belongs to a previously-archived product
+  // leads somewhere useful instead of a dead-end duplicate error.
+  async function restoreFromRegister(productId){
+    const dupMsg = document.getElementById('registerDuplicateMsg');
+    const { error } = await supabase.from('products').update({ is_archived: false }).eq('id', productId);
+    if (error){ alert('Could not restore: ' + error.message); return; }
+
+    dupMsg.style.display = 'none';
+    await loadProducts();
+    showTab('Products');
+    scrollToProductDetails(productId);
+  }
+
+  function openRegisterForm(barcode){
+    scannedRegisterBarcode = barcode;
+    document.getElementById('registerBarcodeDisplay').textContent = barcode;
+    document.getElementById('registerNameWarning').style.display = 'none';
+    document.getElementById('regName').value = '';
+    document.getElementById('regCost').value = '';
+    document.getElementById('regPrice').value = '';
+    document.getElementById('regStock').value = '0';
+    document.getElementById('regThreshold').value = '5';
+    document.getElementById('registerForm').style.display = 'block';
+    document.getElementById('regName').focus();
+  }
+
+  document.getElementById('cancelRegisterBtn').addEventListener('click', () => {
+    document.getElementById('registerForm').style.display = 'none';
+    scannedRegisterBarcode = null;
+    focusRegisterInput();
+  });
+
+  document.getElementById('saveRegisterBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('saveRegisterBtn');
+    const warningEl = document.getElementById('registerNameWarning');
+    warningEl.style.display = 'none';
+
+    const name = document.getElementById('regName').value.trim();
+    const unit = document.getElementById('regUnit').value;
+    const cost = parseFloat(document.getElementById('regCost').value) || 0;
+    const price = parseFloat(document.getElementById('regPrice').value) || 0;
+    const stock = parseFloat(document.getElementById('regStock').value) || 0;
+    const threshold = parseFloat(document.getElementById('regThreshold').value) || 0;
+
+    if (!name){ alert('Enter a product name.'); return; }
+    if (!scannedRegisterBarcode){ alert('Scan or type a barcode first.'); return; }
+
+    const existingName = allProducts.find(p => p.name.trim().toLowerCase() === name.toLowerCase());
+    if (existingName){
+      warningEl.innerHTML = `<b>${escapeHtml(name)}</b> ${t('productAlreadyExists')} <span style="text-decoration:underline; cursor:pointer;" onclick="document.getElementById('registerForm').style.display='none'; scrollToProductDetails('${existingName.id}')">${t('scrollToExisting')}</span>`;
+      warningEl.style.display = 'block';
+      return;
+    }
+
+    if (btn.disabled) return;
+    btn.disabled = true;
+
+    try {
+      const { error } = await supabase.from('products').insert({
+        owner_id: profile.id,
+        name, unit,
+        cost_price: cost,
+        selling_price: price,
+        current_stock: stock,
+        low_stock_threshold: threshold,
+        barcode: scannedRegisterBarcode
+      });
+      if (error){
+        // Most likely the per-shop unique index catching a genuine
+        // re-scan race (e.g. scanned twice quickly, or the archived-match
+        // lookup above failed offline) — surface it plainly rather than
+        // a raw Postgres error.
+        alert('Could not register product: ' + error.message);
+        return;
+      }
+
+      document.getElementById('registerForm').style.display = 'none';
+      scannedRegisterBarcode = null;
+      await loadProducts();
+      focusRegisterInput();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // ===== PRINTING =====
+  // One shared print target (#printRoot, outside .screen) instead of three
+  // separate ones. Since .screen disappears entirely during print, there's
+  // no way for an open Details panel or a leftover previous print to
+  // overlap with the current one anymore — whatever's in #printRoot right
+  // now is the only thing that can possibly show up.
+
+  function afterPaint(callback){
+    requestAnimationFrame(() => requestAnimationFrame(callback));
+  }
+
+  function printBarcodeLabel(name, barcode){
+    const root = document.getElementById('printRoot');
+    root.innerHTML = '';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'print-product-name';
+    nameEl.textContent = name;
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+
+    root.appendChild(nameEl);
+    root.appendChild(svg);
+
+    JsBarcode(svg, barcode, { format: 'CODE128', width: 2, height: 80, displayValue: true, fontSize: 16, margin: 5 });
+
+    afterPaint(() => window.print());
+  }
+
+  function printSingleProduct(productId){
+    const p = allProducts.find(x => x.id === productId);
+    if (!p) return;
+    printBarcodeLabel(p.name, p.barcode);
+  }
+
+  function printAllLabels(){
+    if (!allProducts.length) { alert('No products to print.'); return; }
+
+    const overlay = document.getElementById('printLoadingOverlay');
+    const progressText = document.getElementById('printProgressText');
+    overlay.style.display = 'flex';
+    progressText.textContent = `Generating ${allProducts.length} label(s)…`;
+
+    afterPaint(() => {
+      const root = document.getElementById('printRoot');
+      root.innerHTML = '<div class="print-label-grid" id="printLabelGrid"></div>';
+      const grid = document.getElementById('printLabelGrid');
+
+      allProducts.forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'print-label';
+        div.innerHTML = `<svg id="printSvg-${p.id}"></svg><div class="print-product-name">${escapeHtml(p.name)}</div><div class="print-product-price">${Math.round(p.selling_price)} Birr</div>`;
+        grid.appendChild(div);
+      });
+      allProducts.forEach(p => {
+        JsBarcode('#printSvg-' + p.id, p.barcode, { format: 'CODE128', width: 1.5, height: 50, displayValue: true, fontSize: 12, margin: 3 });
+      });
+
+      afterPaint(() => {
+        overlay.style.display = 'none';
+        window.print();
+      });
+    });
+  }
+
+  document.getElementById('printAllBtn').addEventListener('click', printAllLabels);
+
+  // ===== CSV BATCH UPLOAD =====
+  function parseCSVLine(line){
+    const matches = line.match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g);
+    if (!matches) return [];
+    return matches.map(m => m.replace(/^"|"$/g, '').trim());
+  }
+
+  document.getElementById('uploadCsvBtn').addEventListener('click', async () => {
+    const fileInput = document.getElementById('csvFileInput');
+    const status = document.getElementById('csvStatus');
+    status.style.color = 'var(--ink-soft)';
+    status.textContent = 'Reading file...';
+
+    if (!fileInput.files.length) {
+      status.textContent = 'Please select a CSV file.';
+      status.style.color = '#c1443b';
+      return;
+    }
+
+    const text = await fileInput.files[0].text();
+    const lines = text.split('\n').filter(l => l.trim() !== '');
+    if (lines.length < 2) {
+      status.textContent = 'CSV must have a header row and at least one product row.';
+      status.style.color = '#c1443b';
+      return;
+    }
+
+    const headers = parseCSVLine(lines[0]).map(h => h.toLowerCase());
+    const expected = ['name', 'unit', 'cost_price', 'selling_price', 'current_stock', 'low_stock_threshold'];
+    if (!expected.every(e => headers.includes(e))) {
+      status.textContent = `Invalid headers. Expected: ${expected.join(', ')}`;
+      status.style.color = '#c1443b';
+      return;
+    }
+
+    const existingNames = new Set(allProducts.map(p => p.name.trim().toLowerCase()));
+    const seenInFile = new Set();
+    const products = [];
+    const skipped = [];
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = parseCSVLine(lines[i]);
+      if (cols.length < headers.length) { skipped.push(`Row ${i + 1}: not enough columns`); continue; }
+
+      const row = {};
+      headers.forEach((h, idx) => { row[h] = cols[idx] || ''; });
+      const nameKey = row.name.trim().toLowerCase();
+
+      if (!row.name) { skipped.push(`Row ${i + 1}: missing name`); continue; }
+      if (existingNames.has(nameKey)) { skipped.push(`Row ${i + 1}: "${row.name}" already exists — use Add Stock on it instead`); continue; }
+      if (seenInFile.has(nameKey)) { skipped.push(`Row ${i + 1}: "${row.name}" appears twice in this file`); continue; }
+      seenInFile.add(nameKey);
+
+      products.push({
+        owner_id: profile.id,
+        name: row.name,
+        unit: row.unit || 'piece',
+        cost_price: parseFloat(row.cost_price) || 0,
+        selling_price: parseFloat(row.selling_price) || 0,
+        current_stock: parseFloat(row.current_stock) || 0,
+        low_stock_threshold: parseFloat(row.low_stock_threshold) || 5,
+        barcode: generateBarcodeValue()
+      });
+    }
+
+    if (!products.length) {
+      status.innerHTML = 'No new products to add.' + (skipped.length ? '<br>' + skipped.join('<br>') : '');
+      status.style.color = '#c1443b';
+      return;
+    }
+
+    status.textContent = `Uploading ${products.length} product(s)...`;
+
+    const batchSize = 50;
+    let successCount = 0;
+    const errorBatches = [];
+    for (let i = 0; i < products.length; i += batchSize) {
+      const batch = products.slice(i, i + batchSize);
+      const { error } = await supabase.from('products').insert(batch);
+      if (error) { errorBatches.push(`Rows ${i + 1}–${i + batch.length}: ${error.message}`); continue; }
+      successCount += batch.length;
+    }
+
+    const messages = [`✅ Added ${successCount} product(s).`];
+    if (skipped.length) messages.push(`Skipped: ${skipped.join('; ')}`);
+    if (errorBatches.length) messages.push(`Errors: ${errorBatches.join('; ')}`);
+    status.innerHTML = messages.join('<br>');
+    status.style.color = errorBatches.length ? '#c1443b' : (skipped.length ? '#A87A1C' : 'var(--good)');
+
+    fileInput.value = '';
+    await loadProducts();
+  });
+
+  // ===== ON LOAD =====
+  (async () => {
+    profile = await requireRole('owner');
+    if (!profile) return;
+    document.getElementById('shopCode').textContent = profile.id;
+    document.getElementById('registerScannerReadyText').textContent =
+      currentLang === 'am' ? 'ለስካን ዝግጁ' : 'Ready for scanner input';
+    updateNotifButton();
+    await loadProducts();
+    loadForecast();
+    await loadStats('today');
+    await loadMissedSales();
+
+    // The actual "reminder while open" mechanism: re-check every 5
+    // minutes for as long as this tab/PWA instance stays running.
+    // loadProducts() and loadMissedSales() each call their own
+    // check*Notifications() internally, so a new low-stock item or a
+    // new customer request surfaces as a local notification without
+    // needing the owner to manually refresh or reopen the app.
+    setInterval(async () => {
+      await loadProducts();
+      await loadForecast();
+      await loadMissedSales();
+    }, 5 * 60 * 1000);
+  })();
+</script>
+</body>
+  </html>
